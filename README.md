@@ -28,7 +28,7 @@ no clock) copies `entry.png` to `$MAKEFUN_OUTPUT_DIR/entry.png`
 (default `/output`), after a gate self-check that mirrors the competition
 gate: the file must be a whole PNG or JPEG, at most 1 MiB, at most 1024×1024
 pixels, with dimensions parsed from the image header itself (PNG IHDR chunk
-or JPEG SOF0/SOF1/SOF2 marker). After writing, the output is read back and
+or JPEG SOF marker). After writing, the output is read back and
 verified byte-identical to the source.
 
 ## Run it
@@ -43,7 +43,7 @@ MAKEFUN_OUTPUT_DIR=out python3 main.py
 python3 -m unittest test_main -v
 ```
 
-Six stdlib unit tests: the shipped entry passes the gate, oversize /
+Eight stdlib unit tests: the shipped entry passes the gate, oversize /
 over-dimension / garbage inputs are rejected with the real values in the
 error message, and two runs produce byte-identical output.
 

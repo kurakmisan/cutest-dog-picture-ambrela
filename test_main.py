@@ -40,17 +40,17 @@ def _make_png(width, height):
     )
 
 
-def _make_jpeg(width, height):
-    # Minimal baseline JPEG: SOI, SOF0, SOS, EOI (no scan data needed for
-    # dimension parsing; the gate only reads the SOF0 header).
-    sof0 = (
-        b"\xff\xc0"
+def _make_jpeg(width, height, marker=0xC0):
+    # Minimal baseline JPEG: SOI, SOFn, SOS, EOI (no scan data needed for
+    # dimension parsing; the gate only reads the SOF header).
+    sof = (
+        bytes([0xFF, marker])
         + struct.pack(">H", 11)
         + bytes([8])
         + struct.pack(">HH", height, width)
         + bytes([1, 1, 0x11, 0])
     )
-    return b"\xff\xd8" + sof0 + b"\xff\xd9"
+    return b"\xff\xd8" + sof + b"\xff\xd9"
 
 
 class TestGate(unittest.TestCase):
@@ -75,6 +75,17 @@ class TestGate(unittest.TestCase):
         with self.assertRaises(SystemExit) as ctx:
             main.validate(_make_jpeg(2048, 1536))
         self.assertIn("2048x1536", str(ctx.exception.code))
+
+    def test_sof3_lossless_dimensions_parsed(self):
+        # SOF3 (lossless JPEG) must be parsed, not silently rejected.
+        with self.assertRaises(SystemExit) as ctx:
+            main.validate(_make_jpeg(2048, 1536, marker=0xC3))
+        self.assertIn("2048x1536", str(ctx.exception.code))
+
+    def test_jpeg_fill_bytes_skipped(self):
+        data = b"\xff\xd8" + b"\xff\xff" + _make_jpeg(100, 100)[2:]
+        fmt, width, height = main.validate(data)
+        self.assertEqual((fmt, width, height), ("JPEG", 100, 100))
 
     def test_garbage_rejected(self):
         with self.assertRaises(SystemExit):

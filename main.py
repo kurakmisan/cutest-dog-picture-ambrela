@@ -5,7 +5,7 @@ Copies the entry image (entry.png, shipped in this repository) to
 self-check that mirrors the competition gate: the file must be a whole
 PNG or JPEG, at most 1 MiB (1,048,576 bytes) and at most 1024x1024 pixels.
 Dimensions are parsed from the image header itself (PNG IHDR chunk,
-JPEG SOF0/SOF1/SOF2 marker) — never trusted from the filename.
+or JPEG SOF marker) — never trusted from the filename.
 
 Stdlib only. Deterministic: no network, no randomness, no clock, no
 environment input besides MAKEFUN_OUTPUT_DIR. After writing, the output
@@ -14,9 +14,7 @@ is read back and verified byte-identical to the source.
 
 import hashlib
 import os
-import shutil
 import struct
-import sys
 from pathlib import Path
 
 MAX_BYTES = 1_048_576
@@ -39,26 +37,45 @@ def _png_dimensions(data):
 
 
 def _jpeg_dimensions(data):
-    """Return (width, height) from a JPEG SOF0/1/2 marker, or None."""
+    """Return (width, height) from a JPEG SOF marker, or None.
+
+    Accepts every SOF marker (SOF0-SOF3, SOF5-SOF7, SOF9-SOF11,
+    SOF13-SOF15), skips 0xFF fill bytes, and stops at SOS (0xDA) since
+    scan data after it is not a header.
+    """
     if len(data) < 4 or data[:3] != JPEG_MAGIC:
         return None
+    sof_markers = {
+        0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7,
+        0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF,
+    }
     pos = 2
     while pos + 9 <= len(data):
         if data[pos] != 0xFF:
             return None
-        marker = data[pos + 1]
-        if marker in (0xD8, 0xD9) or 0xD0 <= marker <= 0xD7:
-            pos += 2
+        # Skip 0xFF fill bytes; the next non-0xFF byte is the marker.
+        pos += 1
+        while pos < len(data) and data[pos] == 0xFF:
+            pos += 1
+        if pos >= len(data):
+            return None
+        marker = data[pos]
+        pos += 1
+        if marker == 0x00:  # stuffed byte, not a marker; keep scanning
             continue
-        if pos + 4 > len(data):
+        if marker in (0xD8, 0xD9) or 0xD0 <= marker <= 0xD7:
+            continue
+        if marker == 0xDA:  # SOS: scan data follows, no more headers
             return None
-        length = struct.unpack(">H", data[pos + 2:pos + 4])[0]
-        if length < 2 or pos + 2 + length > len(data):
+        if pos + 2 > len(data):
             return None
-        if marker in (0xC0, 0xC1, 0xC2):  # SOF0, SOF1, SOF2
-            height, width = struct.unpack(">HH", data[pos + 5:pos + 9])
+        length = struct.unpack(">H", data[pos:pos + 2])[0]
+        if length < 2 or pos + length > len(data):
+            return None
+        if marker in sof_markers:
+            height, width = struct.unpack(">HH", data[pos + 3:pos + 7])
             return width, height
-        pos += 2 + length
+        pos += length
     return None
 
 
@@ -120,9 +137,6 @@ def write_entry():
 
 
 if __name__ == "__main__":
-    try:
-        write_entry()
-    except SystemExit as exc:
-        if exc.code:
-            print("error: %s" % exc.code, file=sys.stderr)
-        raise
+    # SystemExit raised by validate()/write_entry() prints its message
+    # to stderr exactly once and exits non-zero; no extra handling.
+    write_entry()
